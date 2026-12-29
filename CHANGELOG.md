@@ -7,6 +7,34 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+- Les templates sont parcourus dans le même ordre sous Linux et sous Windows. Quand un même template est dupliqué entre deux thèmes, le rapport compte désormais toujours le même exemplaire ; le total d'heures, lui, ne changeait pas
+
+## [2.5.3] - 2026-11-19
+
+### Fixed
+- L'estimation du lot templates ne compte plus plusieurs fois le même travail. Depuis l'analyse des thèmes (2.5.1), une boutique avec un thème B2C, un thème pro et des copies de l'admin pouvait afficher plus de 2 500 h
+  - `Twig Template Override` estime chaque surcharge sur l'écart avec le template d'origine de `vendor/` : 15 min jusqu'à 5 lignes personnalisées, 30 min jusqu'à 30, 1 h jusqu'à 100, 2 h au-delà, plafonné par l'estimation du template entier. Sans `vendor/`, l'estimation précédente s'applique
+  - Une copie à l'identique d'un template Sylius (indentation et fins de ligne ignorées) devient une suggestion « Copie à l'identique d'un template Sylius », sans heure : elle est supprimée en Sylius 2.x
+  - Un template surchargé dans plusieurs thèmes n'est compté en entier qu'une fois ; les autres thèmes ne comptent que leur écart avec le premier exemplaire
+  - `Semantic UI` ne compte plus d'heures pour les surcharges de templates, déjà estimées avec la reprise de la surcharge, ni pour les copies identiques d'un même template
+  - `Sonata Block Event` n'estime plus les appels situés dans les surcharges, et compte 30 min par appel dans les templates propres au projet (au lieu d'1 h), une seule fois par contenu identique. Les références à `BlockEventListener` restent à 1 h
+
+## [2.5.2] - 2026-11-19
+
+### Security
+- Composants Symfony passés de 7.4.22 à 7.4.23 pour corriger les avis de sécurité publiés le 4 novembre 2026, dont `PKSA-nktx-f1n1-b4yd` (temps d'analyse exponentiel du parser YAML, atteignable par les fichiers des projets audités) et deux avis sur `symfony/http-client`
+- Contraintes minimales relevées : `symfony/yaml` et `symfony/http-client` en `^6.4.50|^7.4.23`, pour qu'une installation ne résolve jamais une version vulnérable
+
+## [2.5.1] - 2026-11-19
+
+### Fixed
+- Les thèmes SyliusThemeBundle sont analysés : `themes/` et les répertoires déclarés dans `sylius_theme.sources.filesystem.directories`. Sur les boutiques dont les surcharges du shop vivent dans un thème, le total d'heures sous-estimait le lot templates
+  - `Twig Template Override` : surcharges `themes/<Theme>/templates/bundles/Sylius*Bundle/` (ThemeBundle 2.x) et `themes/<Theme>/Sylius*Bundle/views/` (1.x), le thème est nommé dans le message
+  - `Semantic UI`, `Sonata Block Event`, `Removed Route`, `use_webpack` et `API Endpoint Restructure` lisent aussi les templates des thèmes, hors `node_modules/` et `vendor/`
+  - Le correctif `Twig Hook` reconnaît la structure 1.x des thèmes
+  - Les messages des fichiers de `templates/` sont inchangés : les baselines existantes restent valides
+
 ## [2.5.0] - 2026-11-04
 
 Chaque correctif automatique a été rejoué sur une entrée réelle et chaque règle confrontée aux sources de Sylius 1.14 et 2.0. Plusieurs règles produisaient un résultat faux : elles sont corrigées ou retirées.

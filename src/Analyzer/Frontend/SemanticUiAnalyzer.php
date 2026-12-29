@@ -5,16 +5,18 @@ declare(strict_types=1);
 namespace PierreArthur\SyliusUpgradeAnalyzer\Analyzer\Frontend;
 
 use PierreArthur\SyliusUpgradeAnalyzer\Analyzer\AnalyzerInterface;
+use PierreArthur\SyliusUpgradeAnalyzer\Analyzer\TemplateDirectoryLocator;
+use PierreArthur\SyliusUpgradeAnalyzer\Analyzer\Twig\TemplateOverrideInventory;
 use PierreArthur\SyliusUpgradeAnalyzer\Model\Category;
 use PierreArthur\SyliusUpgradeAnalyzer\Model\MigrationIssue;
 use PierreArthur\SyliusUpgradeAnalyzer\Model\MigrationReport;
 use PierreArthur\SyliusUpgradeAnalyzer\Model\Severity;
-use Symfony\Component\Finder\Finder;
 
 /**
  * Analyseur de l'utilisation de Semantic UI dans les templates Twig.
  * Sylius 2.x abandonne Semantic UI au profit d'un systeme front-end moderne.
- * Cet analyseur detecte les classes CSS Semantic UI dans les fichiers Twig du projet.
+ * Cet analyseur detecte les classes CSS Semantic UI dans les fichiers Twig du projet,
+ * y compris ceux des themes SyliusThemeBundle.
  */
 final class SemanticUiAnalyzer implements AnalyzerInterface
 {
@@ -52,32 +54,31 @@ final class SemanticUiAnalyzer implements AnalyzerInterface
 
     public function supports(MigrationReport $report): bool
     {
-        $templatesDir = $report->getProjectPath() . '/templates';
-        if (!is_dir($templatesDir)) {
-            return false;
-        }
+        /* Verification de la presence d'au moins un fichier Twig (templates/ ou themes) */
+        $finder = TemplateDirectoryLocator::createTwigFinder($report->getProjectPath());
 
-        /* Verification de la presence d'au moins un fichier Twig */
-        $finder = new Finder();
-        $finder->files()->in($templatesDir)->name('*.twig');
-
-        return $finder->hasResults();
+        return $finder !== null && $finder->hasResults();
     }
 
     public function analyze(MigrationReport $report): void
     {
         $projectPath = $report->getProjectPath();
-        $templatesDir = $projectPath . '/templates';
 
-        if (!is_dir($templatesDir)) {
+        /* Recherche de tous les fichiers Twig dans templates/ et dans les themes */
+        $finder = TemplateDirectoryLocator::createTwigFinder($projectPath, ['*.html.twig', '*.twig']);
+        if ($finder === null) {
             return;
         }
 
-        /* Recherche de tous les fichiers Twig dans le repertoire templates/ */
-        $finder = new Finder();
-        $finder->files()->in($templatesDir)->name(['*.html.twig', '*.twig']);
-
         $affectedFiles = 0;
+
+        /*
+         * La reprise d'une surcharge Sylius, restylage compris, est deja estimee par
+         * l'analyseur Twig Template Override : ces fichiers ne sont pas comptes ici.
+         * Les copies identiques d'un meme template (theme duplique) ne sont comptees qu'une fois.
+         */
+        $overrides = TemplateOverrideInventory::overridePathSet($projectPath);
+        $countedFingerprints = [];
 
         foreach ($finder as $file) {
             $filePath = $file->getRealPath();
@@ -96,7 +97,22 @@ final class SemanticUiAnalyzer implements AnalyzerInterface
 
             /* Identification des motifs Semantic UI specifiques trouves */
             $detectedPatterns = $this->detectPatterns($content);
-            $relativePath = $file->getRelativePathname();
+            $relativePath = TemplateDirectoryLocator::templateLabel($projectPath, $filePath);
+
+            $estimatedMinutes = self::MINUTES_PER_FILE;
+            $estimateNote = '';
+            if (isset($overrides[TemplateOverrideInventory::normalizePath($filePath)])) {
+                $estimatedMinutes = 0;
+                $estimateNote = ' Temps compte dans l\'estimation de la surcharge du template.';
+            } else {
+                $fingerprint = TemplateOverrideInventory::fingerprint($content);
+                if (isset($countedFingerprints[$fingerprint])) {
+                    $estimatedMinutes = 0;
+                    $estimateNote = sprintf(' Copie identique de %s, deja comptee.', $countedFingerprints[$fingerprint]);
+                } else {
+                    $countedFingerprints[$fingerprint] = $relativePath;
+                }
+            }
 
             $report->addIssue(new MigrationIssue(
                 severity: Severity::WARNING,
@@ -109,9 +125,10 @@ final class SemanticUiAnalyzer implements AnalyzerInterface
                 detail: sprintf(
                     'Le fichier %s contient des classes CSS Semantic UI : %s. '
                     . 'Sylius 2.x abandonne Semantic UI et necessite une migration '
-                    . 'vers le nouveau systeme front-end.',
+                    . 'vers le nouveau systeme front-end.%s',
                     $relativePath,
                     implode(', ', $detectedPatterns),
+                    $estimateNote,
                 ),
                 suggestion: 'Migrer les classes Semantic UI vers le systeme front-end '
                     . 'de Sylius 2.x. Consulter la documentation de migration pour '
@@ -120,7 +137,7 @@ final class SemanticUiAnalyzer implements AnalyzerInterface
                 line: $this->findFirstOccurrenceLine($content),
                 codeSnippet: $this->extractSemanticUiSnippet($content),
                 docUrl: self::DOC_URL,
-                estimatedMinutes: self::MINUTES_PER_FILE,
+                estimatedMinutes: $estimatedMinutes,
             ));
         }
 
